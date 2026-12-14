@@ -10,6 +10,7 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::thread;
+use std::time::Duration;
 
 use claude_monitor::model::Author;
 use claude_monitor::store::events::{EventRow, NewEvent};
@@ -314,6 +315,8 @@ fn seq_survives_close_and_reopen() {
 fn concurrent_writers_never_lose_or_duplicate_a_seq() {
     const THREADS: usize = 4;
     const PER_THREAD: usize = 50;
+    // Checks seqs, not latency: a busy CI disk can hold the lock past the default 2 s.
+    const LOCK_WAIT: Duration = Duration::from_secs(60);
     let dir = TempDir::new().unwrap();
     let path = db_path(&dir);
     drop(open(&dir));
@@ -322,7 +325,10 @@ fn concurrent_writers_never_lose_or_duplicate_a_seq() {
         .map(|t| {
             let path = path.clone();
             thread::spawn(move || {
-                let store = Store::open(&path, &StoreOptions::default()).unwrap();
+                let opts = StoreOptions {
+                    busy_timeout: LOCK_WAIT,
+                };
+                let store = Store::open(&path, &opts).unwrap();
                 (0..PER_THREAD)
                     .map(|i| {
                         append(
